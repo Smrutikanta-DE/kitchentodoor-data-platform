@@ -1,5 +1,5 @@
 """
-KitchenToDoor order event generator (batch mode: one file per day).
+KitchenToDoor order event generator (batch mode: one file per day, like a daily app export).
 
 Simulates the KitchenToDoor ordering app. Each order moves through its
 lifecycle (PLACED -> ACCEPTED -> PREPARED -> PICKED_UP -> DELIVERED, or is
@@ -10,21 +10,26 @@ data_contracts/order_events_contract.md, so the Silver layer has real
 problems to solve.
 
 Output: generator/output/order_events_YYYY-MM-DD.jsonl
-(one file per day, one JSON event per line; events go into the file of the
-day they ARRIVE, so late events can land in the next day's file)
+One file holds all events of the orders placed on that day (one JSON event
+per line), in the order they arrived. Orders placed late in the evening can
+finish after midnight, so a few events have an event_ts on the next day.
+
+Order IDs are built from the date, so files for different days never share
+an order_id (e.g. 2026-12-01 gives ORD-03340001, ORD-03340002, ...).
 
 Uses only Python's built-in libraries: nothing to install.
 
 Usage (from the project root):
-    python generator/order_event_generator.py
-    python generator/order_event_generator.py --days 7 --orders-per-day 300 --seed 42
+    python generator/order_event_generator.py                         # yesterday
+    python generator/order_event_generator.py --date 2026-12-01 --seed 42
+    python generator/order_event_generator.py --date 2026-12-02 --orders 300
 """
 
 import argparse
 import json
 import random
 import uuid
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -87,7 +92,8 @@ def random_order_time(day: date) -> datetime:
 def base_event(event_type: str, ts: datetime, order: dict) -> dict:
     """Fields every event has, in contract order. Optional fields start empty (None)."""
     return {
-        "event_id": str(uuid.uuid4()),
+        # Built from `random` (not uuid4) so that --seed also repeats the event IDs
+        "event_id": str(uuid.UUID(int=random.getrandbits(128), version=4)),
         "event_type": event_type,
         "event_ts": iso(ts),
         "schema_version": SCHEMA_VERSION,
@@ -205,52 +211,49 @@ def inject_issues(events: list, stats: Counter) -> list:
 
 
 # ---------------------------------------------------------------------------
-# 5. Main: generate several days of orders and write one file per day
+# 5. Main: generate one day of orders and write that day's file
 # ---------------------------------------------------------------------------
 
+ORDER_ID_START_DATE = date(2026, 1, 1)   # order IDs count days from this date
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate KitchenToDoor order events, one file per day.")
-    parser.add_argument("--days", type=int, default=3, help="how many days of data (ending yesterday)")
-    parser.add_argument("--orders-per-day", type=int, default=200, help="orders per day")
+    parser = argparse.ArgumentParser(description="Generate one day of KitchenToDoor order events.")
+    parser.add_argument("--date", type=date.fromisoformat, default=None,
+                        help="day to generate, YYYY-MM-DD (default: yesterday)")
+    parser.add_argument("--orders", type=int, default=200, help="number of orders on that day")
     parser.add_argument("--seed", type=int, default=None, help="fixed seed gives the same data every run")
-    parser.add_argument("--output-dir", default="generator/output", help="folder for the output files")
+    parser.add_argument("--output-dir", default="generator/output", help="folder for the output file")
     args = parser.parse_args()
 
-    if args.seed is not None:
-        random.seed(args.seed)
+    day = args.date or (datetime.now(IST).date() - timedelta(days=1))
 
-    yesterday = datetime.now(IST).date() - timedelta(days=1)
-    first_day = yesterday - timedelta(days=args.days - 1)
+    if args.seed is not None:
+        random.seed(f"{args.seed}-{day.isoformat()}")   # same seed + same day = same data
+
+    # Day-based order numbers: day 334 of 2026 gives 03340001, 03340002, ...
+    first_order_number = (day - ORDER_ID_START_DATE).days * 10000 + 1
 
     stats = Counter()
     all_events = []
-    order_number = 0
-    for d in range(args.days):
-        day = first_day + timedelta(days=d)
-        for _ in range(args.orders_per_day):
-            order_number += 1
-            order = new_order(order_number)
-            all_events.extend(inject_issues(order_events(order, random_order_time(day)), stats))
+    for n in range(args.orders):
+        order = new_order(first_order_number + n)
+        all_events.extend(inject_issues(order_events(order, random_order_time(day)), stats))
 
-    # Group events by the IST date they arrived, in arrival order
+    # Write in arrival order, like a log of what reached the app's servers
     all_events.sort(key=lambda pair: pair[1])
-    files = defaultdict(list)
-    for event, arrival in all_events:
-        files[arrival.astimezone(IST).date()].append(event)
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Writing files to {out_dir}/")
-    for day, events in sorted(files.items()):
-        path = out_dir / f"order_events_{day.isoformat()}.jsonl"
-        with path.open("w", encoding="utf-8") as f:
-            for event in events:
-                f.write(json.dumps(event) + "\n")
-        print(f"  {path.name}  {len(events)} events")
+    path = out_dir / f"order_events_{day.isoformat()}.jsonl"
+    with path.open("w", encoding="utf-8") as f:
+        for event, _arrival in all_events:
+            f.write(json.dumps(event) + "\n")
 
     # Summary, to check the output against the contract (like a test report)
     type_counts = Counter(event["event_type"] for event, _ in all_events)
-    print(f"\nTotal: {len(all_events)} events for {order_number} orders")
+    print(f"Wrote {path}")
+    print(f"\nTotal: {len(all_events)} events for {args.orders} orders")
     print("\nEvents by type:")
     for event_type, count in sorted(type_counts.items()):
         print(f"  {event_type:<18} {count}")
