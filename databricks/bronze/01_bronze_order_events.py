@@ -82,6 +82,7 @@ bronze_stream = (
     spark.readStream
     .format("cloudFiles")                       # Auto Loader: only picks up files it hasn't seen
     .option("cloudFiles.format", "text")        # read each line as plain text: no parsing in Bronze
+    .option("cloudFiles.partitionColumns", "")  # don't turn folders like date=2026-12-01 into columns
     .load(f"{RAW_VOLUME_DIR}/{SOURCE_FOLDER}/")
     .select(
         F.col("value").alias("raw_payload"),                  # the event JSON, untouched
@@ -89,6 +90,9 @@ bronze_stream = (
         F.current_timestamp().alias("ingested_at"),           # when this run loaded it
     )
 )
+
+# Count rows before loading, so we can report exactly how many were added
+rows_before = spark.table(TARGET_TABLE).count() if spark.catalog.tableExists(TARGET_TABLE) else 0
 
 query = (
     bronze_stream.writeStream
@@ -98,8 +102,8 @@ query = (
 )
 query.awaitTermination()
 
-rows_loaded = sum((p["numInputRows"] or 0) for p in query.recentProgress)
-print(f"Loaded {rows_loaded} new rows into {TARGET_TABLE}")
+rows_after = spark.table(TARGET_TABLE).count()
+print(f"Loaded {rows_after - rows_before} new rows into {TARGET_TABLE} (total now {rows_after})")
 
 # COMMAND ----------
 
