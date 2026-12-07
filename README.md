@@ -115,6 +115,15 @@ python generator/order_event_generator.py --date 2026-12-01 --seed 42
 
 The Azure and Databricks parts need your own free accounts. Create the resources in the order the pipeline uses them: storage account, Data Factory, Key Vault, Databricks secret scope, then the Databricks job.
 
+## Run the tests
+
+```
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests need no Azure or Databricks account. They check that the generator follows the data contract (field list, ID formats, order lifecycle, repeatable output, and that the deliberate data quality problems are planted at the promised rates) and that the Event Hubs producer picks the right partition key and reads its `.env` file correctly. The pipeline's own checks (reconciliation, uniqueness, totals) run as assertions inside the Databricks notebooks on every job run.
+
 ## Run the streaming path
 
 Needs an Azure Event Hubs namespace (Standard tier, because Databricks reads through the Kafka endpoint) with a hub called `orders`.
@@ -146,7 +155,9 @@ databricks/
   silver/           validation, deduplication, quarantine
   gold/             fact table and KPI tables
 docs/               dashboard queries and screenshots
+tests/              automated tests for the generator and the producer helpers
 requirements.txt    Python package for the Event Hubs producer
+requirements-dev.txt  test tooling (pytest)
 ```
 
 ## Limitations
