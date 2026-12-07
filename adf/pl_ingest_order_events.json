@@ -1,0 +1,153 @@
+{
+    "name": "pl_ingest_order_events",
+    "properties": {
+        "activities": [
+            {
+                "name": "copy_source_to_landing",
+                "type": "Copy",
+                "dependsOn": [],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 0,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "userProperties": [],
+                "typeProperties": {
+                    "source": {
+                        "type": "BinarySource",
+                        "storeSettings": {
+                            "type": "AzureBlobFSReadSettings",
+                            "recursive": true
+                        },
+                        "formatSettings": {
+                            "type": "BinaryReadSettings"
+                        }
+                    },
+                    "sink": {
+                        "type": "BinarySink",
+                        "storeSettings": {
+                            "type": "AzureBlobFSWriteSettings"
+                        }
+                    },
+                    "enableStaging": false
+                },
+                "inputs": [
+                    {
+                        "referenceName": "ds_adls_binary",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "container": "source",
+                            "folder": "order_events",
+                            "file": {
+                                "value": "@concat('order_events_',pipeline().parameters.run_date,'.jsonl')",
+                                "type": "Expression"
+                            }
+                        }
+                    }
+                ],
+                "outputs": [
+                    {
+                        "referenceName": "ds_adls_binary",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "container": "landing",
+                            "folder": {
+                                "value": "@concat('order_events/date=',pipeline().parameters.run_date)",
+                                "type": "Expression"
+                            },
+                            "file": {
+                                "value": "@concat('order_events_',pipeline().parameters.run_date,'.jsonl')",
+                                "type": "Expression"
+                            }
+                        }
+                    }
+                ]
+            },
+            {
+                "name": "get_databricks_token",
+                "type": "WebActivity",
+                "dependsOn": [
+                    {
+                        "activity": "copy_source_to_landing",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 0,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": true,
+                    "secureInput": false
+                },
+                "userProperties": [],
+                "typeProperties": {
+                    "method": "GET",
+                    "url": "https://kv-kitchentodoor-dev.vault.azure.net/secrets/databricks-pat?api-version=7.4",
+                    "authentication": {
+                        "type": "MSI",
+                        "resource": "https://vault.azure.net"
+                    }
+                }
+            },
+            {
+                "name": "run_databricks_job",
+                "type": "WebActivity",
+                "dependsOn": [
+                    {
+                        "activity": "get_databricks_token",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 0,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": false,
+                    "secureInput": true
+                },
+                "userProperties": [],
+                "typeProperties": {
+                    "method": "POST",
+                    "headers": {
+                        "Authorization": {
+                            "value": "@concat('Bearer ', activity('get_databricks_token').output.value)",
+                            "type": "Expression"
+                        },
+                        "Content_Type": "application/json"
+                    },
+                    "url": {
+                        "value": "@concat(pipeline().parameters.databricks_host,'/api/2.1/jobs/run-now')",
+                        "type": "Expression"
+                    },
+                    "body": {
+                        "value": "{\"job_id\": @{pipeline().parameters.databricks_job_id}}",
+                        "type": "Expression"
+                    }
+                }
+            }
+        ],
+        "parameters": {
+            "run_date": {
+                "type": "string",
+                "defaultValue": "2026-12-01"
+            },
+            "databricks_host": {
+                "type": "string",
+                "defaultValue": "https://dbc-376e9abf-958d.cloud.databricks.com"
+            },
+            "databricks_job_id": {
+                "type": "string",
+                "defaultValue": "1120183975408651"
+            }
+        },
+        "annotations": [],
+        "lastPublishTime": "2026-12-01T14:21:59Z"
+    },
+    "type": "Microsoft.DataFactory/factories/pipelines"
+}

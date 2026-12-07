@@ -138,6 +138,7 @@ Needs an Azure Event Hubs namespace (Standard tier, because Databricks reads thr
 ## Project structure
 
 ```
+adf/                Data Factory pipeline, trigger, dataset and linked services (JSON)
 data_contracts/     data contract for order events (v1.0)
 generator/          Python event generator and Event Hubs producer
 databricks/
@@ -158,4 +159,3 @@ requirements.txt    Python package for the Event Hubs producer
 ## Roadmap
 
 - Restaurant reference data and a lookup rule in Silver.
-- Export of the Data Factory pipeline definition to this repository.

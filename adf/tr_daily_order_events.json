@@ -1,0 +1,29 @@
+{
+    "name": "tr_daily_order_events",
+    "properties": {
+        "annotations": [],
+        "runtimeState": "Stopped",
+        "pipelines": [
+            {
+                "pipelineReference": {
+                    "referenceName": "pl_ingest_order_events",
+                    "type": "PipelineReference"
+                },
+                "parameters": {
+                    "run_date": "@formatDateTime(addDays(trigger().scheduledTime, -1), 'yyyy-MM-dd')",
+                    "databricks_host": "https://dbc-376e9abf-958d.cloud.databricks.com",
+                    "databricks_job_id": "1120183975408651"
+                }
+            }
+        ],
+        "type": "ScheduleTrigger",
+        "typeProperties": {
+            "recurrence": {
+                "frequency": "Day",
+                "interval": 1,
+                "startTime": "2026-12-04T06:00:00",
+                "timeZone": "India Standard Time"
+            }
+        }
+    }
+}
